@@ -4,8 +4,10 @@ import {
   type IngestionEvent, type InsertIngestionEvent,
   type Merchant, type InsertMerchant,
   type CategoryType, type SourceType,
+  users, expenses, ingestionEvents, merchants,
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -29,172 +31,98 @@ export interface IStorage {
   createMerchant(merchant: InsertMerchant): Promise<Merchant>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private expenses: Map<string, Expense>;
-  private ingestionEvents: Map<string, IngestionEvent>;
-  private merchants: Map<string, Merchant>;
-
-  constructor() {
-    this.users = new Map();
-    this.expenses = new Map();
-    this.ingestionEvents = new Map();
-    this.merchants = new Map();
-    
-    this.seedData();
-  }
-
-  private seedData() {
-    const now = new Date();
-    const seedExpenses: Omit<Expense, "id">[] = [
-      { amount: 450, description: "Swiggy - Burger King", category: "food", date: now, source: "gmail", merchant: "Swiggy", rawText: null, userId: null, confidence: 0.9 },
-      { amount: 1200, description: "Uber Ride to Airport", category: "transport", date: new Date(now.getTime() - 86400000), source: "gmail", merchant: "Uber", rawText: null, userId: null, confidence: 0.9 },
-      { amount: 299, description: "Netflix Monthly", category: "subscriptions", date: new Date(now.getTime() - 2 * 86400000), source: "gmail", merchant: "Netflix", rawText: null, userId: null, confidence: 0.95 },
-      { amount: 2500, description: "Amazon - Electronics", category: "shopping", date: new Date(now.getTime() - 3 * 86400000), source: "gmail", merchant: "Amazon", rawText: null, userId: null, confidence: 0.9 },
-      { amount: 850, description: "Electricity Bill", category: "utilities", date: new Date(now.getTime() - 5 * 86400000), source: "manual", merchant: null, rawText: null, userId: null, confidence: 1 },
-      { amount: 180, description: "Coffee at Starbucks", category: "food", date: new Date(now.getTime() - 6 * 86400000), source: "quick", merchant: "Starbucks", rawText: "180 coffee starbucks", userId: null, confidence: 0.8 },
-      { amount: 500, description: "Petrol", category: "transport", date: new Date(now.getTime() - 7 * 86400000), source: "manual", merchant: null, rawText: null, userId: null, confidence: 1 },
-      { amount: 1500, description: "Doctor Visit", category: "health", date: new Date(now.getTime() - 10 * 86400000), source: "manual", merchant: "Apollo Clinic", rawText: null, userId: null, confidence: 1 },
-      { amount: 3200, description: "Zara - Clothes", category: "shopping", date: new Date(now.getTime() - 12 * 86400000), source: "gmail", merchant: "Zara", rawText: null, userId: null, confidence: 0.85 },
-      { amount: 650, description: "Movie Night", category: "entertainment", date: new Date(now.getTime() - 14 * 86400000), source: "quick", merchant: "PVR", rawText: "650 movie pvr", userId: null, confidence: 0.75 },
-    ];
-
-    for (const expense of seedExpenses) {
-      const id = randomUUID();
-      this.expenses.set(id, { ...expense, id });
-    }
-  }
-
+export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
     return user;
   }
 
   async getExpenses(): Promise<Expense[]> {
-    return Array.from(this.expenses.values()).sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-    );
+    return db.select().from(expenses).orderBy(desc(expenses.date));
   }
 
   async getExpense(id: string): Promise<Expense | undefined> {
-    return this.expenses.get(id);
+    const [expense] = await db.select().from(expenses).where(eq(expenses.id, id));
+    return expense;
   }
 
   async createExpense(insertExpense: InsertExpense): Promise<Expense> {
-    const id = randomUUID();
-    const expense: Expense = { 
-      id,
-      amount: insertExpense.amount,
-      description: insertExpense.description,
-      category: insertExpense.category as CategoryType,
-      source: insertExpense.source as SourceType,
+    const [expense] = await db.insert(expenses).values({
+      ...insertExpense,
       date: insertExpense.date || new Date(),
-      merchant: insertExpense.merchant || null,
-      rawText: insertExpense.rawText || null,
-      userId: insertExpense.userId || null,
-      confidence: insertExpense.confidence || null,
-    };
-    this.expenses.set(id, expense);
+    }).returning();
     return expense;
   }
 
   async updateExpense(id: string, updates: Partial<InsertExpense>): Promise<Expense | undefined> {
-    const expense = this.expenses.get(id);
-    if (!expense) return undefined;
-    
-    const updated: Expense = { 
-      ...expense, 
-      ...updates,
-      category: (updates.category || expense.category) as CategoryType,
-      source: (updates.source || expense.source) as SourceType,
-    };
-    this.expenses.set(id, updated);
-    return updated;
+    const [expense] = await db.update(expenses)
+      .set(updates)
+      .where(eq(expenses.id, id))
+      .returning();
+    return expense;
   }
 
   async deleteExpense(id: string): Promise<boolean> {
-    return this.expenses.delete(id);
+    const result = await db.delete(expenses).where(eq(expenses.id, id)).returning();
+    return result.length > 0;
   }
 
   async getIngestionEvents(): Promise<IngestionEvent[]> {
-    return Array.from(this.ingestionEvents.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+    return db.select().from(ingestionEvents).orderBy(desc(ingestionEvents.createdAt));
   }
 
   async getIngestionEvent(id: string): Promise<IngestionEvent | undefined> {
-    return this.ingestionEvents.get(id);
+    const [event] = await db.select().from(ingestionEvents).where(eq(ingestionEvents.id, id));
+    return event;
   }
 
   async createIngestionEvent(insertEvent: InsertIngestionEvent): Promise<IngestionEvent> {
-    const id = randomUUID();
-    const event: IngestionEvent = {
-      id,
-      source: insertEvent.source as SourceType,
-      rawContent: insertEvent.rawContent,
+    const [event] = await db.insert(ingestionEvents).values({
+      ...insertEvent,
       status: insertEvent.status || "pending",
-      createdAt: new Date(),
-      parsedData: insertEvent.parsedData || null,
-      processedAt: insertEvent.processedAt || null,
-      expenseId: insertEvent.expenseId || null,
-      errorMessage: insertEvent.errorMessage || null,
-    };
-    this.ingestionEvents.set(id, event);
+    }).returning();
     return event;
   }
 
   async updateIngestionEvent(id: string, updates: Partial<InsertIngestionEvent>): Promise<IngestionEvent | undefined> {
-    const event = this.ingestionEvents.get(id);
-    if (!event) return undefined;
-    
-    const updated: IngestionEvent = { 
-      ...event, 
-      ...updates,
-      source: (updates.source || event.source) as SourceType,
-    };
-    this.ingestionEvents.set(id, updated);
-    return updated;
+    const [event] = await db.update(ingestionEvents)
+      .set(updates)
+      .where(eq(ingestionEvents.id, id))
+      .returning();
+    return event;
   }
 
   async getMerchants(): Promise<Merchant[]> {
-    return Array.from(this.merchants.values());
+    return db.select().from(merchants);
   }
 
   async getMerchant(id: string): Promise<Merchant | undefined> {
-    return this.merchants.get(id);
+    const [merchant] = await db.select().from(merchants).where(eq(merchants.id, id));
+    return merchant;
   }
 
   async getMerchantByName(name: string): Promise<Merchant | undefined> {
     const normalizedName = name.toLowerCase().trim();
-    return Array.from(this.merchants.values()).find(
+    const allMerchants = await db.select().from(merchants);
+    return allMerchants.find(
       (m) => m.normalizedName.toLowerCase() === normalizedName || m.name.toLowerCase() === normalizedName
     );
   }
 
   async createMerchant(insertMerchant: InsertMerchant): Promise<Merchant> {
-    const id = randomUUID();
-    const merchant: Merchant = {
-      id,
-      name: insertMerchant.name,
-      normalizedName: insertMerchant.normalizedName,
-      category: (insertMerchant.category || null) as CategoryType | null,
-      aliases: insertMerchant.aliases || null,
-    };
-    this.merchants.set(id, merchant);
+    const [merchant] = await db.insert(merchants).values(insertMerchant).returning();
     return merchant;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
