@@ -9,11 +9,28 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Send, Sparkles } from "lucide-react";
+import { Plus, Send, Sparkles, Check, Loader2 } from "lucide-react";
 import { CategoryIcon, getCategoryLabel, type CategoryType } from "./CategoryIcon";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
-interface QuickExpenseInputProps {
-  onSubmit?: (text: string, suggestedCategory?: CategoryType) => void;
+interface CategorizationResult {
+  amount: number | null;
+  description: string;
+  category: CategoryType;
+  merchant: string | null;
+  confidence: number;
+}
+
+interface QuickExpenseResponse {
+  expense: {
+    id: string;
+    amount: number;
+    description: string;
+    category: CategoryType;
+  };
+  categorization: CategorizationResult;
 }
 
 const categories: CategoryType[] = [
@@ -30,60 +47,83 @@ const categories: CategoryType[] = [
   "other",
 ];
 
-export function QuickExpenseInput({ onSubmit }: QuickExpenseInputProps) {
+export function QuickExpenseInput() {
   const [open, setOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
-  const [suggestedCategory, setSuggestedCategory] = useState<CategoryType | null>(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [categorization, setCategorization] = useState<CategorizationResult | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<CategoryType | null>(null);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
 
-  const analyzeInput = (text: string) => {
-    const lowerText = text.toLowerCase();
-    if (lowerText.includes("pizza") || lowerText.includes("food") || lowerText.includes("lunch") || lowerText.includes("dinner") || lowerText.includes("coffee") || lowerText.includes("restaurant")) {
-      return "food";
-    }
-    if (lowerText.includes("uber") || lowerText.includes("ola") || lowerText.includes("petrol") || lowerText.includes("fuel") || lowerText.includes("metro") || lowerText.includes("bus")) {
-      return "transport";
-    }
-    if (lowerText.includes("movie") || lowerText.includes("netflix") || lowerText.includes("spotify") || lowerText.includes("game")) {
-      return "entertainment";
-    }
-    if (lowerText.includes("amazon") || lowerText.includes("flipkart") || lowerText.includes("shopping") || lowerText.includes("clothes")) {
-      return "shopping";
-    }
-    if (lowerText.includes("electricity") || lowerText.includes("wifi") || lowerText.includes("internet") || lowerText.includes("gas")) {
-      return "utilities";
-    }
-    if (lowerText.includes("medicine") || lowerText.includes("doctor") || lowerText.includes("hospital") || lowerText.includes("pharmacy")) {
-      return "health";
-    }
-    return null;
-  };
+  const categorizeMutation = useMutation({
+    mutationFn: async (text: string) => {
+      const response = await apiRequest("POST", "/api/ai/categorize", { text });
+      return response.json() as Promise<CategorizationResult>;
+    },
+    onSuccess: (data) => {
+      setCategorization(data);
+    },
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async (text: string) => {
+      const response = await apiRequest("POST", "/api/ai/quick-expense", { text });
+      return response.json() as Promise<QuickExpenseResponse>;
+    },
+    onSuccess: (data) => {
+      setShowSuccess(true);
+      toast({
+        title: "Expense Added",
+        description: `₹${data.expense.amount} - ${data.expense.description}`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/expenses"] });
+      setTimeout(() => {
+        setShowSuccess(false);
+        setInputValue("");
+        setCategorization(null);
+        setSelectedCategory(null);
+        setOpen(false);
+      }, 1500);
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Failed to add expense",
+        description: error.message || "Could not process your input",
+        variant: "destructive",
+      });
+    },
+  });
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
+    setSelectedCategory(null);
     if (value.length > 3) {
-      setIsAnalyzing(true);
-      setTimeout(() => {
-        const category = analyzeInput(value);
-        setSuggestedCategory(category);
-        setIsAnalyzing(false);
-      }, 300);
+      categorizeMutation.mutate(value);
     } else {
-      setSuggestedCategory(null);
+      setCategorization(null);
     }
   };
 
   const handleSubmit = () => {
-    if (inputValue.trim()) {
-      onSubmit?.(inputValue, suggestedCategory || undefined);
-      setInputValue("");
-      setSuggestedCategory(null);
-      setOpen(false);
+    if (inputValue.trim() && !submitMutation.isPending) {
+      submitMutation.mutate(inputValue);
     }
   };
 
   const handleCategorySelect = (category: CategoryType) => {
-    setSuggestedCategory(category);
+    setSelectedCategory(category);
+  };
+
+  const suggestedCategory = selectedCategory || categorization?.category;
+  const isAnalyzing = categorizeMutation.isPending;
+
+  const formatCurrency = (amount: number) => {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(amount);
   };
 
   return (
@@ -117,49 +157,84 @@ export function QuickExpenseInput({ onSubmit }: QuickExpenseInputProps) {
                 onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
                 className="flex-1 text-lg"
                 autoFocus
+                disabled={submitMutation.isPending || showSuccess}
                 data-testid="input-quick-expense"
               />
-              <Button onClick={handleSubmit} disabled={!inputValue.trim()} data-testid="button-submit-quick-expense">
-                <Send className="h-4 w-4" />
+              <Button 
+                onClick={handleSubmit} 
+                disabled={!inputValue.trim() || submitMutation.isPending || showSuccess}
+                data-testid="button-submit-quick-expense"
+              >
+                {submitMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : showSuccess ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
               </Button>
             </div>
           </div>
 
-          {isAnalyzing && (
+          {showSuccess && (
+            <div className="p-4 rounded-lg bg-green-500/10 border border-green-500/20 flex items-center gap-3">
+              <Check className="h-5 w-5 text-green-500" />
+              <span className="text-green-600 dark:text-green-400 font-medium">Expense added successfully!</span>
+            </div>
+          )}
+
+          {isAnalyzing && !showSuccess && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <div className="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full" />
-              Analyzing...
+              Analyzing with AI...
             </div>
           )}
 
-          {suggestedCategory && !isAnalyzing && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-primary/10">
-              <CategoryIcon category={suggestedCategory} />
-              <div className="flex-1">
-                <p className="text-sm font-medium">Suggested Category</p>
-                <p className="text-sm text-muted-foreground">{getCategoryLabel(suggestedCategory)}</p>
+          {categorization && !isAnalyzing && !showSuccess && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 p-3 rounded-lg bg-primary/10">
+                <CategoryIcon category={categorization.category} />
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium">{categorization.description}</p>
+                    <Badge variant="secondary" className="text-xs">AI</Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {getCategoryLabel(categorization.category)}
+                    {categorization.merchant && ` • ${categorization.merchant}`}
+                  </p>
+                </div>
+                {categorization.amount && (
+                  <p className="font-semibold">{formatCurrency(categorization.amount)}</p>
+                )}
               </div>
-              <Badge variant="secondary" className="text-xs">AI</Badge>
+              {categorization.confidence < 0.7 && (
+                <p className="text-xs text-muted-foreground">
+                  Low confidence - you may want to select a category manually
+                </p>
+              )}
             </div>
           )}
 
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Or select category:</p>
-            <div className="flex flex-wrap gap-2">
-              {categories.map((category) => (
-                <Button
-                  key={category}
-                  variant={suggestedCategory === category ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => handleCategorySelect(category)}
-                  className="text-xs"
-                  data-testid={`button-category-${category}`}
-                >
-                  {getCategoryLabel(category)}
-                </Button>
-              ))}
+          {!showSuccess && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Or select category:</p>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((category) => (
+                  <Button
+                    key={category}
+                    variant={suggestedCategory === category ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => handleCategorySelect(category)}
+                    className="text-xs"
+                    data-testid={`button-category-${category}`}
+                  >
+                    {getCategoryLabel(category)}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

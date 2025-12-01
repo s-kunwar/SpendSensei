@@ -7,6 +7,8 @@ import {
   MessageSquare,
   Upload,
   Wallet,
+  Smartphone,
+  Bell,
 } from "lucide-react";
 import {
   Sidebar,
@@ -45,6 +47,16 @@ const sourceMenuItems = [
     title: "Gmail Sync",
     url: "/gmail",
     icon: Mail,
+  },
+  {
+    title: "SMS Import",
+    url: "/sms",
+    icon: Smartphone,
+  },
+  {
+    title: "Notifications",
+    url: "/notifications",
+    icon: Bell,
   },
   {
     title: "Quick Entry",

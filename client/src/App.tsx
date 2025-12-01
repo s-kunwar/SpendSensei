@@ -11,6 +11,8 @@ import Dashboard from "@/pages/Dashboard";
 import Transactions from "@/pages/Transactions";
 import Analytics from "@/pages/Analytics";
 import GmailPage from "@/pages/GmailPage";
+import SMSImportPage from "@/pages/SMSImportPage";
+import NotificationsImportPage from "@/pages/NotificationsImportPage";
 import QuickEntryPage from "@/pages/QuickEntryPage";
 import UploadPage from "@/pages/UploadPage";
 import Settings from "@/pages/Settings";
@@ -23,6 +25,8 @@ function Router() {
       <Route path="/transactions" component={Transactions} />
       <Route path="/analytics" component={Analytics} />
       <Route path="/gmail" component={GmailPage} />
+      <Route path="/sms" component={SMSImportPage} />
+      <Route path="/notifications" component={NotificationsImportPage} />
       <Route path="/quick-entry" component={QuickEntryPage} />
       <Route path="/upload" component={UploadPage} />
       <Route path="/settings" component={Settings} />

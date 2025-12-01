@@ -3,6 +3,7 @@ import {
   type Expense, type InsertExpense,
   type IngestionEvent, type InsertIngestionEvent,
   type Merchant, type InsertMerchant,
+  type CategoryType, type SourceType,
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 
@@ -94,8 +95,11 @@ export class MemStorage implements IStorage {
   async createExpense(insertExpense: InsertExpense): Promise<Expense> {
     const id = randomUUID();
     const expense: Expense = { 
-      ...insertExpense, 
       id,
+      amount: insertExpense.amount,
+      description: insertExpense.description,
+      category: insertExpense.category as CategoryType,
+      source: insertExpense.source as SourceType,
       date: insertExpense.date || new Date(),
       merchant: insertExpense.merchant || null,
       rawText: insertExpense.rawText || null,
@@ -110,7 +114,12 @@ export class MemStorage implements IStorage {
     const expense = this.expenses.get(id);
     if (!expense) return undefined;
     
-    const updated = { ...expense, ...updates };
+    const updated: Expense = { 
+      ...expense, 
+      ...updates,
+      category: (updates.category || expense.category) as CategoryType,
+      source: (updates.source || expense.source) as SourceType,
+    };
     this.expenses.set(id, updated);
     return updated;
   }
@@ -132,8 +141,10 @@ export class MemStorage implements IStorage {
   async createIngestionEvent(insertEvent: InsertIngestionEvent): Promise<IngestionEvent> {
     const id = randomUUID();
     const event: IngestionEvent = {
-      ...insertEvent,
       id,
+      source: insertEvent.source as SourceType,
+      rawContent: insertEvent.rawContent,
+      status: insertEvent.status || "pending",
       createdAt: new Date(),
       parsedData: insertEvent.parsedData || null,
       processedAt: insertEvent.processedAt || null,
@@ -148,7 +159,11 @@ export class MemStorage implements IStorage {
     const event = this.ingestionEvents.get(id);
     if (!event) return undefined;
     
-    const updated = { ...event, ...updates };
+    const updated: IngestionEvent = { 
+      ...event, 
+      ...updates,
+      source: (updates.source || event.source) as SourceType,
+    };
     this.ingestionEvents.set(id, updated);
     return updated;
   }
@@ -171,9 +186,10 @@ export class MemStorage implements IStorage {
   async createMerchant(insertMerchant: InsertMerchant): Promise<Merchant> {
     const id = randomUUID();
     const merchant: Merchant = {
-      ...insertMerchant,
       id,
-      category: insertMerchant.category || null,
+      name: insertMerchant.name,
+      normalizedName: insertMerchant.normalizedName,
+      category: (insertMerchant.category || null) as CategoryType | null,
       aliases: insertMerchant.aliases || null,
     };
     this.merchants.set(id, merchant);
