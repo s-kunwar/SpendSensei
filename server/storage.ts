@@ -29,6 +29,7 @@ export interface IStorage {
   getMerchant(id: string): Promise<Merchant | undefined>;
   getMerchantByName(name: string): Promise<Merchant | undefined>;
   createMerchant(merchant: InsertMerchant): Promise<Merchant>;
+  seedData(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -59,6 +60,8 @@ export class DatabaseStorage implements IStorage {
   async createExpense(insertExpense: InsertExpense): Promise<Expense> {
     const [expense] = await db.insert(expenses).values({
       ...insertExpense,
+      category: insertExpense.category as any,
+      source: insertExpense.source as any,
       date: insertExpense.date || new Date(),
     }).returning();
     return expense;
@@ -66,7 +69,11 @@ export class DatabaseStorage implements IStorage {
 
   async updateExpense(id: string, updates: Partial<InsertExpense>): Promise<Expense | undefined> {
     const [expense] = await db.update(expenses)
-      .set(updates)
+      .set({
+        ...updates,
+        category: updates.category as any,
+        source: updates.source as any,
+      })
       .where(eq(expenses.id, id))
       .returning();
     return expense;
@@ -89,6 +96,7 @@ export class DatabaseStorage implements IStorage {
   async createIngestionEvent(insertEvent: InsertIngestionEvent): Promise<IngestionEvent> {
     const [event] = await db.insert(ingestionEvents).values({
       ...insertEvent,
+      source: insertEvent.source as any,
       status: insertEvent.status || "pending",
     }).returning();
     return event;
@@ -96,7 +104,10 @@ export class DatabaseStorage implements IStorage {
 
   async updateIngestionEvent(id: string, updates: Partial<InsertIngestionEvent>): Promise<IngestionEvent | undefined> {
     const [event] = await db.update(ingestionEvents)
-      .set(updates)
+      .set({
+        ...updates,
+        source: updates.source as any,
+      })
       .where(eq(ingestionEvents.id, id))
       .returning();
     return event;
@@ -120,8 +131,57 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createMerchant(insertMerchant: InsertMerchant): Promise<Merchant> {
-    const [merchant] = await db.insert(merchants).values(insertMerchant).returning();
+    const [merchant] = await db.insert(merchants).values({
+      ...insertMerchant,
+      category: insertMerchant.category as any,
+    }).returning();
     return merchant;
+  }
+
+  async seedData(): Promise<void> {
+    try {
+      const existing = await this.getExpenses();
+      if (existing.length > 20) return; // Already seeded
+
+      const now = new Date();
+      const categories: CategoryType[] = ["food", "transport", "entertainment", "shopping", "bills", "housing", "health", "travel", "subscriptions", "personal", "utilities", "other"];
+      const merchantsArr = ["Swiggy", "Zomato", "Uber", "Amazon", "Flipkart", "Netflix", "Airtel", "Starbucks", "PVR", "Apollo Pharmacy"];
+      const sources: SourceType[] = ["gmail", "sms", "notification", "quick", "manual"];
+
+      // Generate 90 days of data
+      for (let i = 0; i < 90; i++) {
+        const date = new Date(now);
+        date.setDate(date.getDate() - i);
+        
+        // 1-3 transactions per day
+        const dailyCount = Math.floor(Math.random() * 3) + 1;
+        const dailyData: any[] = [];
+        
+        for (let j = 0; j < dailyCount; j++) {
+          const category = categories[Math.floor(Math.random() * categories.length)];
+          const amount = Math.floor(Math.random() * 2000) + 50;
+          const merchant = merchantsArr[Math.floor(Math.random() * merchantsArr.length)];
+          const source = sources[Math.floor(Math.random() * sources.length)];
+          
+          dailyData.push({
+            amount,
+            description: `${merchant} - ${category}`,
+            category: category as any,
+            date,
+            source: source as any,
+            merchant,
+            confidence: 0.9,
+            rawText: null,
+            userId: null
+          });
+        }
+        if (dailyData.length > 0) {
+          await db.insert(expenses).values(dailyData);
+        }
+      }
+    } catch (error) {
+      console.error("Error seeding data:", error);
+    }
   }
 }
 
