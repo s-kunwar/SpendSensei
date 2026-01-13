@@ -141,65 +141,50 @@ export class DatabaseStorage implements IStorage {
   async seedData(): Promise<void> {
     try {
       const existing = await this.getExpenses();
-      if (existing.length > 100) return; // Already heavily seeded
+      if (existing.length > 100) return;
 
+      console.log("Fetching real dummy data from JSONPlaceholder...");
+      const postsResponse = await fetch("https://jsonplaceholder.typicode.com/posts");
+      const posts = await postsResponse.json() as { title: string; body: string }[];
+      
       const now = new Date();
       const categories: CategoryType[] = ["food", "transport", "entertainment", "shopping", "bills", "housing", "health", "travel", "subscriptions", "personal", "utilities", "other"];
       const merchantsArr = [
         "Swiggy", "Zomato", "Uber", "Amazon", "Flipkart", "Netflix", "Airtel", "Starbucks", "PVR", "Apollo Pharmacy",
-        "BigBasket", "Blinkit", "Dunzo", "Ola", "Rapido", "Reliance Digital", "Myntra", "Ajio", "Zudio", "Decathlon",
-        "Spotify", "Disney+ Hotstar", "Youtube Premium", "Google One", "iCloud", "Gym Membership", "Urban Company"
+        "BigBasket", "Blinkit", "Dunzo", "Ola", "Rapido", "Reliance Digital", "Myntra", "Ajio", "Zudio", "Decathlon"
       ];
       const sources: SourceType[] = ["gmail", "sms", "notification", "quick", "manual"];
 
-      // Generate 365 days of data
-      for (let i = 0; i < 365; i++) {
+      const dailyData: any[] = [];
+      for (let i = 0; i < Math.min(posts.length, 365); i++) {
         const date = new Date(now);
         date.setDate(date.getDate() - i);
         
-        // 1-5 transactions per day to make it look active
-        const dailyCount = Math.floor(Math.random() * 5) + 1;
-        const dailyData: any[] = [];
+        const post = posts[i];
+        const category = categories[Math.floor(Math.random() * categories.length)];
+        const amount = Math.floor(Math.random() * 2000) + 100;
+        const merchant = merchantsArr[Math.floor(Math.random() * merchantsArr.length)];
+        const source = sources[Math.floor(Math.random() * sources.length)];
         
-        for (let j = 0; j < dailyCount; j++) {
-          const category = categories[Math.floor(Math.random() * categories.length)];
-          // Realistic amount ranges based on category
-          let minAmount = 50;
-          let maxAmount = 500;
-          
-          if (category === "housing" || category === "bills") {
-             minAmount = 500;
-             maxAmount = 5000;
-          } else if (category === "travel") {
-             minAmount = 1000;
-             maxAmount = 10000;
-          } else if (category === "shopping") {
-             minAmount = 200;
-             maxAmount = 3000;
-          }
+        dailyData.push({
+          amount,
+          description: post.title.slice(0, 50),
+          category: category as any,
+          date,
+          source: source as any,
+          merchant,
+          confidence: 0.9,
+          rawText: post.body,
+          userId: null
+        });
+      }
 
-          const amount = Math.floor(Math.random() * (maxAmount - minAmount)) + minAmount;
-          const merchant = merchantsArr[Math.floor(Math.random() * merchantsArr.length)];
-          const source = sources[Math.floor(Math.random() * sources.length)];
-          
-          dailyData.push({
-            amount,
-            description: `${merchant} - ${category}`,
-            category: category as any,
-            date,
-            source: source as any,
-            merchant,
-            confidence: 0.9,
-            rawText: null,
-            userId: null
-          });
-        }
-        if (dailyData.length > 0) {
-          await db.insert(expenses).values(dailyData);
-        }
+      if (dailyData.length > 0) {
+        await db.insert(expenses).values(dailyData);
+        console.log(`Seeded ${dailyData.length} records using open source API data.`);
       }
     } catch (error) {
-      console.error("Error seeding data:", error);
+      console.error("Error seeding data from API:", error);
     }
   }
 }
