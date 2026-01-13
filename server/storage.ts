@@ -141,25 +141,44 @@ export class DatabaseStorage implements IStorage {
   async seedData(): Promise<void> {
     try {
       const existing = await this.getExpenses();
-      if (existing.length > 20) return; // Already seeded
+      if (existing.length > 100) return; // Already heavily seeded
 
       const now = new Date();
       const categories: CategoryType[] = ["food", "transport", "entertainment", "shopping", "bills", "housing", "health", "travel", "subscriptions", "personal", "utilities", "other"];
-      const merchantsArr = ["Swiggy", "Zomato", "Uber", "Amazon", "Flipkart", "Netflix", "Airtel", "Starbucks", "PVR", "Apollo Pharmacy"];
+      const merchantsArr = [
+        "Swiggy", "Zomato", "Uber", "Amazon", "Flipkart", "Netflix", "Airtel", "Starbucks", "PVR", "Apollo Pharmacy",
+        "BigBasket", "Blinkit", "Dunzo", "Ola", "Rapido", "Reliance Digital", "Myntra", "Ajio", "Zudio", "Decathlon",
+        "Spotify", "Disney+ Hotstar", "Youtube Premium", "Google One", "iCloud", "Gym Membership", "Urban Company"
+      ];
       const sources: SourceType[] = ["gmail", "sms", "notification", "quick", "manual"];
 
-      // Generate 90 days of data
-      for (let i = 0; i < 90; i++) {
+      // Generate 365 days of data
+      for (let i = 0; i < 365; i++) {
         const date = new Date(now);
         date.setDate(date.getDate() - i);
         
-        // 1-3 transactions per day
-        const dailyCount = Math.floor(Math.random() * 3) + 1;
+        // 1-5 transactions per day to make it look active
+        const dailyCount = Math.floor(Math.random() * 5) + 1;
         const dailyData: any[] = [];
         
         for (let j = 0; j < dailyCount; j++) {
           const category = categories[Math.floor(Math.random() * categories.length)];
-          const amount = Math.floor(Math.random() * 2000) + 50;
+          // Realistic amount ranges based on category
+          let minAmount = 50;
+          let maxAmount = 500;
+          
+          if (category === "housing" || category === "bills") {
+             minAmount = 500;
+             maxAmount = 5000;
+          } else if (category === "travel") {
+             minAmount = 1000;
+             maxAmount = 10000;
+          } else if (category === "shopping") {
+             minAmount = 200;
+             maxAmount = 3000;
+          }
+
+          const amount = Math.floor(Math.random() * (maxAmount - minAmount)) + minAmount;
           const merchant = merchantsArr[Math.floor(Math.random() * merchantsArr.length)];
           const source = sources[Math.floor(Math.random() * sources.length)];
           
